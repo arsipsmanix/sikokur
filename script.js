@@ -247,17 +247,30 @@ async function loadKelompokUntukPenilaian() {
   }
 }
 
-// Event Listener ketika guru memilih kelompok (Munculkan daftar siswa)
+// Event Listener ketika guru memilih kelompok (Munculkan anggota & tracker fase)
 document.getElementById("select-kelompok-penilaian").addEventListener("change", async function() {
   const idKel = this.value;
   const wadahNilai = document.getElementById("list-nilai-anggota");
-  
-  if(!idKel) {
+  const trackerBox = document.getElementById("riwayat-fase-tracker");
+  const badgeContainer = document.getElementById("badge-fase-container");
+  const selectStatus = document.getElementById("select-status-progres");
+
+  // Reset Dropdown Status Progres ke opsi standar
+  selectStatus.innerHTML = `
+    <option value="">- Pilih Fase -</option>
+    <option value="Perencanaan">Perencanaan</option>
+    <option value="Pelaksanaan">Pelaksanaan</option>
+    <option value="Finishing">Finishing</option>
+    <option value="Selesai">Selesai Final</option>
+  `;
+
+  if (!idKel) {
     wadahNilai.innerHTML = "";
+    trackerBox.classList.add("hidden");
     return;
   }
 
-  wadahNilai.innerHTML = '<p class="text-sm text-gray-500 text-center py-4">Memuat anggota...</p>';
+  wadahNilai.innerHTML = '<p class="text-sm text-gray-500 text-center py-4">Memuat data...</p>';
 
   try {
     const response = await fetch(API_URL, {
@@ -267,24 +280,53 @@ document.getElementById("select-kelompok-penilaian").addEventListener("change", 
     const result = await response.json();
     
     wadahNilai.innerHTML = "";
-    if (result.status === "success" && result.data.length > 0) {
-      result.data.forEach(siswa => {
-        wadahNilai.innerHTML += `
-          <div class="flex justify-between items-center bg-white p-3 rounded-xl border border-gray-100 shadow-sm">
-            <p class="font-semibold text-gray-800 text-sm flex-1 truncate pr-2">${siswa.nama}</p>
-            <select class="input-nilai-individu w-28 shrink-0 bg-gray-50 border border-gray-200 rounded-lg p-2 text-xs font-bold outline-none focus:ring-1 focus:ring-green-500" data-idsiswa="${siswa.id_siswa}">
-              <option value="Berkembang" class="text-orange-600">Berkembang</option>
-              <option value="Cakap" class="text-blue-600" selected>Cakap</option>
-              <option value="Mahir" class="text-green-600">Mahir</option>
-            </select>
-          </div>
-        `;
+    
+    if (result.status === "success") {
+      const riwayat = result.riwayat_fase || [];
+      const daftarFaseStandar = ["Perencanaan", "Pelaksanaan", "Finishing", "Selesai"];
+
+      // 1. Render Badge Tracker (Centang / Belum)
+      badgeContainer.innerHTML = "";
+      daftarFaseStandar.forEach(fase => {
+        const sudah = riwayat.includes(fase) || (fase === "Finishing" && riwayat.includes("Finishing / Revisi"));
+        if (sudah) {
+          badgeContainer.innerHTML += `<span class="bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded-md border border-green-200">✅ ${fase}</span>`;
+        } else {
+          badgeContainer.innerHTML += `<span class="bg-gray-100 text-gray-400 font-medium px-2 py-0.5 rounded-md border border-gray-200">⚪ ${fase}</span>`;
+        }
       });
-    } else {
-      wadahNilai.innerHTML = '<p class="text-xs text-red-500 text-center">Tidak ada anggota di kelompok ini.</p>';
+      trackerBox.classList.remove("hidden");
+
+      // 2. Beri Label "(Sudah dinilai)" pada Dropdown Status Progres
+      Array.from(selectStatus.options).forEach(opt => {
+        if (!opt.value) return;
+        const sudah = riwayat.includes(opt.value) || (opt.value === "Finishing" && riwayat.includes("Finishing / Revisi"));
+        if (sudah) {
+          opt.textContent = `${opt.value} (Sudah dinilai)`;
+          opt.classList.add("text-gray-400", "italic");
+        }
+      });
+
+      // 3. Render Daftar Anggota Kelompok
+      if (result.data.length > 0) {
+        result.data.forEach(siswa => {
+          wadahNilai.innerHTML += `
+            <div class="flex justify-between items-center bg-white p-3 rounded-xl border border-gray-100 shadow-sm">
+              <p class="font-semibold text-gray-800 text-sm flex-1 truncate pr-2">${siswa.nama}</p>
+              <select class="input-nilai-individu w-28 shrink-0 bg-gray-50 border border-gray-200 rounded-lg p-2 text-xs font-bold outline-none focus:ring-1 focus:ring-green-500" data-idsiswa="${siswa.id_siswa}">
+                <option value="Berkembang" class="text-orange-600">Berkembang</option>
+                <option value="Cakap" class="text-blue-600" selected>Cakap</option>
+                <option value="Mahir" class="text-green-600">Mahir</option>
+              </select>
+            </div>
+          `;
+        });
+      } else {
+        wadahNilai.innerHTML = '<p class="text-xs text-red-500 text-center">Tidak ada anggota di kelompok ini.</p>';
+      }
     }
   } catch (error) {
-    wadahNilai.innerHTML = '<p class="text-xs text-red-500 text-center">Gagal memuat anggota.</p>';
+    wadahNilai.innerHTML = '<p class="text-xs text-red-500 text-center">Gagal memuat data kelompok.</p>';
   }
 });
 
