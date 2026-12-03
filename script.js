@@ -9,7 +9,7 @@ let state = {
   siswa: [],
   adminData: null,
   currentJenjang: "ALL",
-  semuaKelas: []
+  semuaKelas: [],
   tabProgresAktif: "rekap"
 };
 
