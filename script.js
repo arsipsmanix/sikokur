@@ -10,6 +10,7 @@ let state = {
   adminData: null,
   currentJenjang: "ALL",
   semuaKelas: []
+  tabProgresAktif: "rekap"
 };
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -592,33 +593,161 @@ function renderRekapJurnal() {
   });
 }
 
-// -- C. REKAP PENILAIAN / PROGRES --
-function renderRekapProgres() {
-  if(!state.adminData) return;
-  const tbody = document.getElementById("tbody-rekap-progres");
-  const kelasFilter = document.getElementById("filter-kelas-progres").value;
-  tbody.innerHTML = "";
-  
-  let dataTampil = state.adminData.progres;
-  if(kelasFilter !== "") {
-    dataTampil = dataTampil.filter(p => p.kelas === kelasFilter);
+// -- C. REKAP PENILAIAN / PROGRES (2 TAB) --
+function gantiTabProgres(tab) {
+  state.tabProgresAktif = tab;
+  const btnRekap = document.getElementById("tab-btn-rekap");
+  const btnHistori = document.getElementById("tab-btn-histori");
+  const wadahRekap = document.getElementById("wadah-tab-rekap");
+  const wadahHistori = document.getElementById("wadah-tab-histori");
+
+  if (tab === "rekap") {
+    btnRekap.className = "px-4 py-2 rounded-xl text-sm font-bold bg-green-600 text-white shadow-sm transition";
+    btnHistori.className = "px-4 py-2 rounded-xl text-sm font-bold bg-gray-100 text-gray-600 hover:bg-gray-200 transition";
+    wadahRekap.classList.remove("hidden");
+    wadahHistori.classList.add("hidden");
+  } else {
+    btnHistori.className = "px-4 py-2 rounded-xl text-sm font-bold bg-green-600 text-white shadow-sm transition";
+    btnRekap.className = "px-4 py-2 rounded-xl text-sm font-bold bg-gray-100 text-gray-600 hover:bg-gray-200 transition";
+    wadahHistori.classList.remove("hidden");
+    wadahRekap.classList.add("hidden");
   }
-  
-  if(dataTampil.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" class="px-5 py-6 text-center text-gray-500">Tidak ada data untuk filter ini.</td></tr>';
+}
+
+function renderRekapProgres() {
+  if (!state.adminData) return;
+  const kelasFilter = document.getElementById("filter-kelas-progres").value;
+
+  // 1. RENDER TAB 1: REKAP NILAI AKHIR (FORMAT ABSENSI)
+  const tbodyAkhir = document.getElementById("tbody-rekap-akhir");
+  tbodyAkhir.innerHTML = "";
+
+  if (!kelasFilter) {
+    tbodyAkhir.innerHTML = '<tr><td colspan="6" class="px-5 py-8 text-center text-orange-600 font-semibold">Silakan pilih salah satu kelas pada filter di atas untuk menampilkan daftar rekap siswa.</td></tr>';
+  } else {
+    const daftarSiswaKelas = (state.adminData.siswa || []).filter(s => String(s.kelas).trim() === String(kelasFilter).trim());
+
+    if (daftarSiswaKelas.length === 0) {
+      tbodyAkhir.innerHTML = '<tr><td colspan="6" class="px-5 py-8 text-center text-gray-500">Data master siswa untuk kelas ini tidak ditemukan.</td></tr>';
+    } else {
+      // Ambil khusus penilaian fase "Selesai" di kelas ini
+      const progresFinal = (state.adminData.progres || []).filter(
+        p => String(p.kelas).trim() === String(kelasFilter).trim() && String(p.status).trim() === "Selesai"
+      );
+
+      // Deduplikasi input ganda: kunci = id_kelompok + nama guru (ambil entri terbaru)
+      const mapUnikGuru = new Map();
+      progresFinal.forEach(p => {
+        const kunciKelompok = p.id_kelompok || p.kelompok;
+        const kunciUnik = `${kunciKelompok}__${String(p.guru).trim().toLowerCase()}`;
+        mapUnikGuru.set(kunciUnik, p);
+      });
+
+      const penilaianFinalValid = Array.from(mapUnikGuru.values());
+
+      // Inisialisasi counter untuk tiap siswa
+      const rekapSiswa = {};
+      daftarSiswaKelas.forEach(s => {
+        rekapSiswa[s.id_siswa] = {
+          nama: s.nama,
+          Berkembang: 0,
+          Cakap: 0,
+          Mahir: 0
+        };
+      });
+
+      // Hitung frekuensi dari tiap guru penilai
+      penilaianFinalValid.forEach(p => {
+        let parsedAnggota = null;
+        if (p.nilai_anggota_raw && p.nilai_anggota_raw !== "{}") {
+          try {
+            parsedAnggota = JSON.parse(p.nilai_anggota_raw);
+          } catch (e) {
+            parsedAnggota = null;
+          }
+        }
+
+        if (parsedAnggota && Object.keys(parsedAnggota).length > 0) {
+          Object.entries(parsedAnggota).forEach(([idSiswa, predikat]) => {
+            if (rekapSiswa[idSiswa] && rekapSiswa[idSiswa][predikat] !== undefined) {
+              rekapSiswa[idSiswa][predikat]++;
+            }
+          });
+        } else if (p.nilai_individu_teks) {
+          const pasangan = p.nilai_individu_teks.split(",");
+          pasangan.forEach(item => {
+            const [namaRaw, predikatRaw] = item.split(":").map(x => x.trim());
+            if (!namaRaw || !predikatRaw) return;
+            const siswaCocok = daftarSiswaKelas.find(s => s.nama.toLowerCase() === namaRaw.toLowerCase());
+            if (siswaCocok && rekapSiswa[siswaCocok.id_siswa][predikatRaw] !== undefined) {
+              rekapSiswa[siswaCocok.id_siswa][predikatRaw]++;
+            }
+          });
+        }
+      });
+
+      // Render baris tabel absensi
+      daftarSiswaKelas.forEach((s, index) => {
+        const hitungan = rekapSiswa[s.id_siswa];
+        const totalNilai = hitungan.Berkembang + hitungan.Cakap + hitungan.Mahir;
+
+        let predikatAkhir = "-";
+        let badgeWarna = "bg-gray-100 text-gray-500";
+
+        if (totalNilai > 0) {
+          const maxVal = Math.max(hitungan.Mahir, hitungan.Cakap, hitungan.Berkembang);
+          if (hitungan.Mahir === maxVal) {
+            predikatAkhir = "Mahir";
+            badgeWarna = "bg-green-100 text-green-800 border border-green-200";
+          } else if (hitungan.Cakap === maxVal) {
+            predikatAkhir = "Cakap";
+            badgeWarna = "bg-blue-100 text-blue-800 border border-blue-200";
+          } else {
+            predikatAkhir = "Berkembang";
+            badgeWarna = "bg-orange-100 text-orange-800 border border-orange-200";
+          }
+        }
+
+        tbodyAkhir.innerHTML += `
+          <tr class="border-b border-gray-100 hover:bg-green-50/60 transition">
+            <td class="px-4 py-3 text-center font-semibold text-gray-500">${index + 1}</td>
+            <td class="px-4 py-3 font-bold text-gray-800">${hitungan.nama}</td>
+            <td class="px-4 py-3 text-center font-bold ${hitungan.Berkembang > 0 ? 'text-orange-600' : 'text-gray-300'}">${hitungan.Berkembang}</td>
+            <td class="px-4 py-3 text-center font-bold ${hitungan.Cakap > 0 ? 'text-blue-600' : 'text-gray-300'}">${hitungan.Cakap}</td>
+            <td class="px-4 py-3 text-center font-bold ${hitungan.Mahir > 0 ? 'text-green-600' : 'text-gray-300'}">${hitungan.Mahir}</td>
+            <td class="px-4 py-3 text-center">
+              <span class="px-3 py-1 rounded-full text-xs font-extrabold ${badgeWarna}">${predikatAkhir}</span>
+            </td>
+          </tr>
+        `;
+      });
+    }
+  }
+
+  // 2. RENDER TAB 2: LOG HISTORI & CATATAN LAMA
+  const tbodyHistori = document.getElementById("tbody-rekap-progres");
+  tbodyHistori.innerHTML = "";
+
+  let dataHistori = state.adminData.progres || [];
+  if (kelasFilter !== "") {
+    dataHistori = dataHistori.filter(p => p.kelas === kelasFilter);
+  }
+
+  if (dataHistori.length === 0) {
+    tbodyHistori.innerHTML = '<tr><td colspan="5" class="px-5 py-6 text-center text-gray-500">Tidak ada data untuk filter ini.</td></tr>';
     return;
   }
-  
-  dataTampil.forEach(p => {
-    let statCol = "bg-gray-100 text-gray-800";
-    if(p.status === "Selesai") statCol = "bg-green-100 text-green-800";
-    else if(p.status === "Pelaksanaan") statCol = "bg-blue-100 text-blue-800";
-    else if(p.status === "Perencanaan") statCol = "bg-yellow-100 text-yellow-800";
-    
-    let nlCol = p.nilai_kelompok === "Mahir" ? "text-green-600" : (p.nilai_kelompok === "Cakap" ? "text-blue-600" : "text-orange-600");
-    let tglBersih = formatTanggal(p.tgl); // Ubah tanggal panjang jadi pendek
 
-    tbody.innerHTML += `
+  dataHistori.forEach(p => {
+    let statCol = "bg-gray-100 text-gray-800";
+    if (p.status === "Selesai") statCol = "bg-green-100 text-green-800";
+    else if (p.status === "Pelaksanaan") statCol = "bg-blue-100 text-blue-800";
+    else if (p.status === "Perencanaan") statCol = "bg-yellow-100 text-yellow-800";
+
+    let nlCol = p.nilai_kelompok === "Mahir" ? "text-green-600" : (p.nilai_kelompok === "Cakap" ? "text-blue-600" : "text-orange-600");
+    let tglBersih = formatTanggal(p.tgl);
+
+    tbodyHistori.innerHTML += `
       <tr class="border-b border-gray-100 hover:bg-green-50 transition">
         <td class="px-4 py-4 whitespace-nowrap text-xs"><span class="font-bold">${tglBersih}</span><br><span class="text-gray-500">${p.sesi}</span></td>
         <td class="px-4 py-4 text-xs font-bold text-gray-700">${p.proyek}<br><span class="text-gray-400 font-normal">Kls: ${p.kelas}</span></td>
@@ -629,7 +758,6 @@ function renderRekapProgres() {
     `;
   });
 }
-
 // -- D. KELOLA KELOMPOK & TEMA (ADMIN) --
 document.getElementById("form-admin-proyek").addEventListener("submit", async function(e) {
   e.preventDefault();
@@ -778,8 +906,13 @@ function cetakLaporan(jenis) {
     printTitle.innerText = "LAPORAN JURNAL & PRESENSI KOKURIKULER";
     printContent.innerHTML = document.querySelector("#halaman-admin-jurnal table").outerHTML;
   } else if (jenis === 'progres') {
-    printTitle.innerText = "LAPORAN HISTORI PENILAIAN PROYEK";
-    printContent.innerHTML = document.querySelector("#halaman-admin-progres table").outerHTML;
+    if (state.tabProgresAktif === 'rekap') {
+      printTitle.innerText = "REKAPITULASI NILAI AKHIR PROYEK KOKURIKULER";
+      printContent.innerHTML = document.getElementById("tabel-rekap-akhir").outerHTML;
+    } else {
+      printTitle.innerText = "LAPORAN HISTORI PENILAIAN PROYEK";
+      printContent.innerHTML = document.getElementById("tabel-log-histori").outerHTML;
+    }
   }
   
   printContent.querySelector("table").className = "print-table";
