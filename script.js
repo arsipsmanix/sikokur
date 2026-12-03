@@ -258,9 +258,9 @@ document.getElementById("select-kelompok-penilaian").addEventListener("change", 
   // Reset Dropdown Status Progres ke opsi standar
   selectStatus.innerHTML = `
     <option value="">- Pilih Fase -</option>
-    <option value="Perencanaan">Perencanaan</option>
-    <option value="Pelaksanaan">Pelaksanaan</option>
-    <option value="Finishing">Finishing</option>
+    <option value="Perencanaan" hidden disabled>Perencanaan</option>
+    <option value="Pelaksanaan" hidden disabled>Pelaksanaan</option>
+    <option value="Finishing" hidden disabled>Finishing</option>
     <option value="Selesai">Selesai Final</option>
   `;
 
